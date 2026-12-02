@@ -536,6 +536,8 @@ func nativeSplashIsCenteredPassiveAppearanceIndependentAndDismissable() async th
     let screen = try #require(NSScreen.screens.first)
     let state = AppState(storage: NativeHUDMemoryStore())
     try state.setSelectedCalendarIDs(["fixture"])
+    // Exercise a wrap-up cue that appears before the end and closes at the boundary.
+    try state.updatePreferences { $0.endSplashLeadMinutes = 2 }
     let cues = SplashCueSession(state: state)
     let before = Set(application.windows.map { ObjectIdentifier($0) })
     let previousKey = application.keyWindow
