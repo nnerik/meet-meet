@@ -14,6 +14,7 @@ final class CountdownHUDController: NSObject, NSWindowDelegate {
     private let panel: CountdownPanel
     private let content: HUDInteractionView
     private let meetingInfoRequested: (OccurrenceKey) -> Void
+    private let reminderActionRequested: (MeetingReminderAction, OccurrenceKey) -> Void
     private let isPointerDown: () -> Bool
     private var reveal = HUDRevealState()
     private var revealTask: Task<Void, Never>?
@@ -45,10 +46,12 @@ final class CountdownHUDController: NSObject, NSWindowDelegate {
     }
 
     init(state: AppState, session: CalendarSession, showMeetingInfo: @escaping (OccurrenceKey) -> Void = { _ in },
+         performReminderAction: @escaping (MeetingReminderAction, OccurrenceKey) -> Void = { _, _ in },
          isPointerDown: @escaping () -> Bool = { NSEvent.pressedMouseButtons & 1 != 0 }) {
         self.state = state
         self.session = session
         meetingInfoRequested = showMeetingInfo
+        reminderActionRequested = performReminderAction
         self.isPointerDown = isPointerDown
         let placement = HUDPlacementSession(state: state)
         self.placement = placement
@@ -79,6 +82,10 @@ final class CountdownHUDController: NSObject, NSWindowDelegate {
         content.dragBegan = { [weak self] in self?.beginViewDrag() }
         content.dragEnded = { [weak self] in self?.endViewDrag() }
         model.showMeetingInfo = { [weak self] key in self?.openMeetingInfo(for: key) }
+        model.performReminderAction = { [weak self] action, key in
+            guard let self, self.running else { return }
+            self.reminderActionRequested(action, key)
+        }
     }
 
     private func openMeetingInfo(for key: OccurrenceKey) {
@@ -251,6 +258,7 @@ private final class HUDViewModel {
 
     var cueWiggles: [OccurrenceKey: UUID] = [:]
     var showMeetingInfo: ((OccurrenceKey) -> Void)?
+    var performReminderAction: ((MeetingReminderAction, OccurrenceKey) -> Void)?
     var rows: [CountdownRow] = []
     var expanded = false
     var timerWidth = 82.0
@@ -438,6 +446,23 @@ private final class HUDInteractionView: NSView {
               hypot(event.locationInWindow.x - origin.x, event.locationInWindow.y - origin.y) < 4,
               meeting(at: event.locationInWindow) == key else { return }
         model.showMeetingInfo?(key)
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard let key = meeting(at: event.locationInWindow),
+              let row = model.rows.first(where: { $0.id == key }) else { return nil }
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        let item = menu.addItem(withTitle: "Hide this meeting", action: #selector(hideMeeting(_:)), keyEquivalent: "")
+        item.target = self
+        item.representedObject = key
+        item.isEnabled = row.meeting.identityEvidence != nil
+        return menu
+    }
+
+    @objc private func hideMeeting(_ sender: NSMenuItem) {
+        guard let key = sender.representedObject as? OccurrenceKey else { return }
+        model.performReminderAction?(.hideOccurrence, key)
     }
 
     private func meeting(at windowPoint: NSPoint) -> OccurrenceKey? {
