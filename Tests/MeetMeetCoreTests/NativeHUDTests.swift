@@ -28,10 +28,13 @@ private struct NativeHUDFixedClock: AppClock {
 
 private actor NativeHUDCalendarFixture: CalendarReading {
     var events: [MeetingOccurrence]
-    init(count: Int, now: Date = Date()) {
+    init(count: Int, now: Date = Date(), identified: Bool = false) {
         events = (0..<count).map { index in
             MeetingOccurrence(id: "native-fixture-\(index)", calendarID: "fixture", title: "Native HUD fixture \(index + 1)",
-                              start: now.addingTimeInterval(120), end: now.addingTimeInterval(600))
+                              start: now.addingTimeInterval(120), end: now.addingTimeInterval(600),
+                              identityEvidence: identified ? EventIdentityEvidence(sourceID: "fixture", localItemID: "native-fixture-\(index)",
+                                                                                   externalItemID: nil, eventID: nil, originalOccurrenceDate: nil,
+                                                                                   isRecurring: false, isDetached: false) : nil)
         }
     }
     func access() -> CalendarAccess { .fullAccess }
@@ -143,6 +146,36 @@ func nativeHUDClickOpensTheCorrectRowIncludingAfterScrollingWithoutMovingTheStac
     controller.stop()
     content.mouseUp(with: try event(.leftMouseUp, at: third))
     #expect(opened.count == count)
+}
+
+@Test @MainActor
+func nativeHUDRightClickOffersToHideTheClickedMeeting() async throws {
+    let application = NSApplication.shared
+    let state = AppState(storage: NativeHUDMemoryStore())
+    try state.setSelectedCalendarIDs(["fixture"])
+    let session = CalendarSession(reader: NativeHUDCalendarFixture(count: 3, identified: true), state: state)
+    await session.refresh()
+    let before = Set(application.windows.map { ObjectIdentifier($0) })
+    var requested: [(MeetingReminderAction, OccurrenceKey)] = []
+    let controller = CountdownHUDController(state: state, session: session,
+                                            performReminderAction: { requested.append(($0, $1)) })
+    let window = try #require(application.windows.first {
+        !before.contains(ObjectIdentifier($0)) && $0.identifier?.rawValue == "meetmeet.countdownHUD"
+    })
+    defer { controller.stop(); window.close() }
+    controller.start()
+    let content = try #require(window.contentView)
+    let document = try #require(content.subviews.compactMap { $0 as? NSScrollView }.first?.documentView)
+    let second = document.convert(NSPoint(x: document.bounds.midX, y: HUDLayoutPolicy.rowHeight * 1.5), to: nil)
+    let event = try #require(NSEvent.mouseEvent(with: .rightMouseDown, location: second, modifierFlags: [], timestamp: 0,
+                                                windowNumber: window.windowNumber, context: nil,
+                                                eventNumber: 0, clickCount: 1, pressure: 0))
+    let menu = try #require(content.menu(for: event))
+    let item = try #require(menu.items.first { $0.title == "Hide this meeting" })
+    #expect(item.isEnabled)
+    menu.performActionForItem(at: menu.index(of: item))
+    #expect(requested.map(\.0) == [.hideOccurrence])
+    #expect(requested.map(\.1) == [session.presentation.hudRows[1].id])
 }
 
 @Test @MainActor

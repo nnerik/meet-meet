@@ -29,6 +29,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var audioCues: AudioCueSession { live.audioCues }
     private lazy var hud: CountdownHUDController = CountdownHUDController(state: state, session: session, showMeetingInfo: { [weak self] key in
         self?.live.showMeetingInfo(for: key)
+    }, performReminderAction: { [weak self] action, key in
+        self?.performReminderAction(action, for: key)
     })
     private lazy var splash = SplashHUDController(session: live.splashCues)
     private var statusItem: NSStatusItem?
